@@ -1,0 +1,6 @@
+ip,mac,hostname,location,assigned_to,asset_tag,notes
+192.168.1.1,,GATEWAY,Network closet,,N-0001,Firewall/router
+192.168.1.10,3C-52-82-11-22-33,WS-FRONT-01,Front desk,Reception,A-1001,
+192.168.1.11,,WS-OFFICE-02,Office,J. Smith,A-1002,
+192.168.1.31,00:1B:A9:4C:2C:1F,PRINTER-01,Copy room,,P-0003,Brother laser
+192.168.1.40,00:11:32:AA:BB:CC,NAS01,Network closet,,S-0001,Backups

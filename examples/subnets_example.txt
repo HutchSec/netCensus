@@ -1,0 +1,4 @@
+# One target per line. CIDR, single IPs and ranges are all fine.
+192.168.1.0/24        # main office
+192.168.20.1-50       # VoIP phones
+10.10.0.5             # remote server
