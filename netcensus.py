@@ -642,8 +642,10 @@ def default_oui_path() -> Path:
 
 
 def find_oui_file(explicit: str | None) -> Path | None:
+    """--oui-file wins; then a list fetched with --update-oui (newest);
+    then the snapshot bundled next to this script."""
     candidates = [Path(explicit)] if explicit else []
-    candidates += [Path(__file__).resolve().parent / "oui.csv", default_oui_path()]
+    candidates += [default_oui_path(), Path(__file__).resolve().parent / "oui.csv"]
     return next((p for p in candidates if p.is_file()), None)
 
 
@@ -673,20 +675,55 @@ def lookup_vendor(mac: str, db: dict[str, str]) -> str:
     return ""
 
 
+def _download_with_os_tool(url: str, out: Path) -> bool:
+    """Download with the operating system's own tool. These use the OS
+    certificate store and proxy settings, so they work behind firewalls,
+    web filters and antivirus products that inspect HTTPS traffic."""
+    if IS_WINDOWS:
+        ps_out = str(out).replace("'", "''")
+        script = ("$ProgressPreference='SilentlyContinue'; "
+                  "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; "
+                  f"Invoke-WebRequest -UseBasicParsing -Uri '{url}' -OutFile '{ps_out}' "
+                  "-UserAgent 'Mozilla/5.0 netcensus'")
+        cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command", script]
+    else:
+        cmd = ["curl", "-fsSL", "--retry", "2", "-A", "Mozilla/5.0 netcensus", "-o", str(out), url]
+    rc, _ = run_cmd(cmd, timeout=300)
+    return rc == 0 and out.is_file() and out.stat().st_size > 0
+
+
 def update_oui(dest: Path, quiet: bool) -> bool:
     log(f"Downloading MAC vendor database from {OUI_URL} ...", quiet)
     dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".tmp")
     req = urllib.request.Request(OUI_URL, headers={"User-Agent": f"Mozilla/5.0 netcensus/{__version__}"})
+    ok = False
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
-            data = r.read()
-    except Exception as e:  # noqa: BLE001 - report any network failure plainly
-        log(f"Download failed: {e}\nYou can download the file manually and pass --oui-file.", quiet)
+            tmp.write_bytes(r.read())
+        ok = True
+    except Exception as e:  # noqa: BLE001 - any failure: try the OS downloader next
+        reason = getattr(e, "reason", e)
+        log(f"Python could not download it ({reason}).", quiet)
+        if "CERTIFICATE_VERIFY_FAILED" in str(e):
+            log("Something on this network (firewall, web filter or antivirus) is inspecting HTTPS.", quiet)
+        log("Trying the system downloader instead...", quiet)
+        ok = _download_with_os_tool(OUI_URL, tmp)
+    count = len(load_oui(tmp)) if ok else 0
+    if count < 1000:   # not a real registry file (error page, block page...)
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        here = Path(__file__).resolve().parent / "oui.csv"
+        log("Download failed. To add the vendor list by hand:\n"
+            f"  1. Open {OUI_URL} in your web browser\n"
+            f"  2. Save the file as:  {here}\n"
+            "netCensus will find it there automatically. Until then, the vendor list\n"
+            "bundled with netCensus is used.", quiet)
         return False
-    tmp = dest.with_suffix(".tmp")
-    tmp.write_bytes(data)
     tmp.replace(dest)
-    log(f"Saved {len(load_oui(dest))} vendor prefixes to {dest}", quiet)
+    log(f"Saved {count} vendor prefixes to {dest}", quiet)
     return True
 
 
@@ -855,8 +892,9 @@ def raise_fd_limit(want: int) -> int | None:
 
 
 class Progress:
-    def __init__(self, total: int, label: str, enabled: bool):
+    def __init__(self, total: int, label: str, enabled: bool, show_found: bool = True):
         self.total, self.label, self.done, self.found = total, label, 0, 0
+        self.show_found = show_found
         self.enabled = enabled and sys.stderr.isatty()
         self.last = 0.0
 
@@ -866,7 +904,8 @@ class Progress:
         now = time.monotonic()
         if self.enabled and (now - self.last > 0.2 or self.done == self.total):
             self.last = now
-            sys.stderr.write(f"\r  {self.label}: {self.done}/{self.total}  (up: {self.found})   ")
+            extra = f"  (up: {self.found})" if self.show_found else ""
+            sys.stderr.write(f"\r  {self.label}: {self.done}/{self.total}{extra}   ")
             sys.stderr.flush()
 
     def finish(self):
@@ -918,8 +957,9 @@ def enrich(h: Host, opts) -> Host:
     return h
 
 
-def run_pool(func, items, opts, label, alive_of=lambda r: False):
-    prog = Progress(len(items), label, not opts.quiet)
+def run_pool(func, items, opts, label, alive_of=None):
+    prog = Progress(len(items), label, not opts.quiet, show_found=alive_of is not None)
+    alive_of = alive_of or (lambda r: False)
     results = []
     ex = cf.ThreadPoolExecutor(max_workers=opts.workers)
     futs = [ex.submit(func, it, opts) for it in items]
@@ -1355,7 +1395,7 @@ def main(argv: list[str] | None = None) -> int:
         print()
         print(f"{len(hosts)} host(s) up out of {len(ips)} address(es) scanned in {duration}s.")
         if not oui:
-            print("Tip: run with --update-oui once to fill in the Vendor column.")
+            print("Tip: the vendor list (oui.csv) is missing - run with --update-oui to fill in the Vendor column.")
         if flagged:
             print(f"{flagged} row(s) flagged - see the Inventory Status / Change columns.")
         if gone:

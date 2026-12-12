@@ -24,7 +24,7 @@ IP            HOSTNAME          MAC                VENDOR                DEVICE 
 - **No admin/root needed.** Uses the system `ping`, ordinary TCP connections, the OS ARP cache and NetBIOS queries.
 - **Finds firewalled machines.** Windows blocks ping by default, so it also tries common TCP ports and reads the ARP cache. A machine that answers ARP on the local segment shows up even if it drops everything else.
 - **Several hostname sources:** reverse DNS plus NetBIOS (which gives the Windows computer name, workgroup/domain and often the logged-on user, even with no DNS server).
-- **MAC vendor lookup** from the official IEEE registry (downloaded once and kept offline).
+- **MAC vendor lookup** from the official IEEE registry. A copy is bundled, so it works offline with no setup.
 - **Device type hints** from open ports, TTL, vendor and web page titles (e.g. "Printer", "Camera / NVR", "Windows computer", "Router / gateway").
 - **Fast.** A /24 usually takes 10–30 seconds.
 
@@ -37,9 +37,6 @@ IP            HOSTNAME          MAC                VENDOR                DEVICE 
 ```bash
 git clone https://github.com/HutchSec/netCensus.git
 cd netCensus
-
-# Optional, once: download the MAC vendor list (~5 MB) so the Vendor column fills in
-python netcensus.py --update-oui
 
 # Scan the network this computer is on
 python netcensus.py
@@ -94,7 +91,7 @@ python netcensus.py -t 2 -w 32
 | `-k, --known CSV` | Your existing inventory to check against (see below). |
 | `-c, --compare JSON` | A previous JSON report to compare with. |
 | `--no-free` | Don't list unused addresses. |
-| `--update-oui` | Download the IEEE MAC vendor list to `~/.netcensus/oui.csv`. |
+| `--update-oui` | Download the latest IEEE MAC vendor list to `~/.netcensus/oui.csv` (optional; a bundled copy is included). |
 | `--oui-file CSV` | Use a specific vendor list file. |
 | `-o, --output NAME` | Output path without extension. |
 | `-f, --format` | Any of `csv,json,html` or `none` (default: all three). |
@@ -174,6 +171,7 @@ These were picked to find hosts and tell device types apart, not for security au
 - **Guesses are guesses.** OS and device type come from heuristics. Check anything important.
 - **Phones and laptops often use randomized ("private") MACs** on Wi-Fi. These are marked in the Notes column and won't have a vendor.
 - **IPv4 only.**
+- **Vendor list age.** The bundled `oui.csv` is a snapshot of the IEEE registry from May 2024 (taken from the BSD-licensed [netaddr](https://github.com/netaddr/netaddr) package). Devices from manufacturers registered after that show a blank vendor. Run `--update-oui` for the latest list. It's saved to `~/.netcensus/oui.csv` and used in place of the bundled copy. If the download fails with `CERTIFICATE_VERIFY_FAILED` (a network that inspects HTTPS), netCensus retries with the system downloader. You can also save [oui.csv](https://standards-oui.ieee.org/oui/oui.csv) from your browser over the bundled file.
 - On Wi-Fi or busy networks, try `-t 2` for more reliable results.
 - On macOS the tool raises its open-file limit automatically. If you still see errors, lower `-w`.
 
