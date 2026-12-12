@@ -200,6 +200,14 @@ class TestHelpers(unittest.TestCase):
                          "Linux / Unix")
 
 
+class TestBundledOui(unittest.TestCase):
+    def test_bundled_list_loads(self):
+        path = os.path.join(os.path.dirname(__file__), "..", "oui.csv")
+        db = ni.load_oui(ni.Path(path))
+        self.assertGreater(len(db), 30000)
+        self.assertEqual(ni.lookup_vendor("B8:27:EB:00:00:01", db), "Raspberry Pi Foundation")
+
+
 class TestInventory(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
